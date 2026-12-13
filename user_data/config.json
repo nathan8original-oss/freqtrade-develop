@@ -62,5 +62,6 @@
   "force_entry_enable": false,
   "internals": {
     "process_throttle_secs": 10
-  }
+  },
+  "strategy": "NeuralPaperStarter"
 }
