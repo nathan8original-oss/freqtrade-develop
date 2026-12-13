@@ -42,3 +42,5 @@ user_data/
 !render-start.sh
 !user_data/
 !user_data/config.json
+!user_data/strategies/
+!user_data/strategies/**
