@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: neural-freqtrade-paper
+    runtime: python
+    plan: free
+    buildCommand: pip install .
+    startCommand: bash render-start.sh
+    healthCheckPath: /api/v1/ping
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: FT_API_USERNAME
+        value: neural
+      - key: FT_API_PASSWORD
+        generateValue: true
+      - key: FT_JWT_SECRET
+        generateValue: true
+      - key: FT_WS_TOKEN
+        generateValue: true
