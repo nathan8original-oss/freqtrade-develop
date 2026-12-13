@@ -48,6 +48,5 @@ RUN pip install -e . --user --no-cache-dir \
   && mkdir /freqtrade/user_data/ \
   && freqtrade install-ui
 
-ENTRYPOINT ["freqtrade"]
-# Default to trade mode
-CMD [ "trade" ]
+# Render must inject API secrets and select the config under user_data.
+ENTRYPOINT ["bash", "render-start.sh"]
