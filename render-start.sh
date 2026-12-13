@@ -28,4 +28,9 @@ if missing:
 path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
 PY
 
+# Install the official FreqUI frontend if it is missing from this source install.
+if [ ! -f "$(python -c 'import freqtrade.rpc.api_server.web_ui as w; from pathlib import Path; print(Path(w.__file__).parent / "ui/installed/index.html")')" ]; then
+  freqtrade install-ui
+fi
+
 exec freqtrade webserver --config user_data/config.json
