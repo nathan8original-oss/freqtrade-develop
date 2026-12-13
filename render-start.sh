@@ -33,4 +33,4 @@ if [ ! -f "$(python -c 'import freqtrade.rpc.api_server.web_ui as w; from pathli
   freqtrade install-ui
 fi
 
-exec freqtrade webserver --config user_data/config.json
+exec freqtrade trade --config user_data/config.json
