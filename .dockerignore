@@ -37,3 +37,8 @@ user_data/
 .vscode
 .*_cache/
 .ipynb_checkpoints
+
+# Required by the Render PAPER deployment
+!render-start.sh
+!user_data/
+!user_data/config.json
