@@ -37,11 +37,40 @@
 const $=id=>document.getElementById(id);let ws=null,tf='1m',book={bids:[],asks:[]},trades=[],bars=null,chart=null,candleSeries=null,scanner={};
 const fmt=n=>Number(n).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2});
 function setConn(ok,msg){$('connection').textContent=(ok?'● ':'○ ')+msg;$('connection').style.color=ok?'var(--green)':'var(--red)'}
+let fallbackTimer=null,wsRetry=null,fallbackBusy=false;
+async function restFallback(){
+if(fallbackBusy)return;fallbackBusy=true;
+try{
+const base='https://api.binance.com/api/v3/';
+const [ticker,depth,bookTicker,klines,agg,prices]=await Promise.all([
+fetch(base+'ticker/price?symbol=BTCUSDT').then(r=>r.json()),
+fetch(base+'depth?symbol=BTCUSDT&limit=20').then(r=>r.json()),
+fetch(base+'ticker/bookTicker?symbol=BTCUSDT').then(r=>r.json()),
+fetch(base+'klines?symbol=BTCUSDT&interval='+tf+'&limit=300').then(r=>r.json()),
+fetch(base+'aggTrades?symbol=BTCUSDT&limit=15').then(r=>r.json()),
+fetch(base+'ticker/price').then(r=>r.json())
+]);
+if(ticker.price)$('price').textContent=fmt(+ticker.price);
+if(depth.bids&&depth.asks)onDepth(depth);
+if(bookTicker.bidPrice)onTicker('btcusdt@bookTicker',{b:bookTicker.bidPrice,a:bookTicker.askPrice});
+if(Array.isArray(klines)&&candleSeries)candleSeries.setData(klines.map(k=>({time:Math.floor(k[0]/1000),open:+k[1],high:+k[2],low:+k[3],close:+k[4]})));
+if(Array.isArray(agg))agg.forEach(d=>onTrade({m:d.m,q:d.q,p:d.p,T:d.T}));
+if(Array.isArray(prices)){const wanted=['ETHUSDT','SOLUSDT','BNBUSDT','XRPUSDT','DOGEUSDT'];prices.filter(x=>wanted.includes(x.symbol)).forEach(x=>{const sym=x.symbol.replace('USDT','');scanner[sym]={price:+x.price,spread:0}});renderScanner()}
+$('last-update').textContent=new Date().toLocaleTimeString('fr-FR');setConn(true,'Binance REST · secours');
+}catch(e){setConn(false,'Binance inaccessible : '+e.message);$('diagnostic').textContent='Connexion aux données Binance impossible. Vérifie le réseau, les bloqueurs et la console du navigateur.'}
+finally{fallbackBusy=false}
+}
 function start(){
-if(ws)ws.close();const streams=['btcusdt@trade','btcusdt@depth20@100ms','btcusdt@bookTicker','btcusdt@kline_'+tf,...['ethusdt','solusdt','bnbusdt','xrpusdt','dogeusdt'].map(s=>s+'@bookTicker')];
+if(ws){ws.onclose=null;ws.close()}
+if(wsRetry)clearTimeout(wsRetry);
+const streams=['btcusdt@trade','btcusdt@depth20@100ms','btcusdt@bookTicker','btcusdt@kline_'+tf,...['ethusdt','solusdt','bnbusdt','xrpusdt','dogeusdt'].map(s=>s+'@bookTicker')];
+try{
 ws=new WebSocket('wss://stream.binance.com:9443/stream?streams='+streams.join('/'));
-ws.onopen=()=>setConn(true,'Binance connecté');ws.onerror=()=>setConn(false,'Erreur de connexion');ws.onclose=()=>{setConn(false,'Déconnecté · reconnexion…');setTimeout(start,3000)};
+ws.onopen=()=>{setConn(true,'Binance WebSocket connecté');if(fallbackTimer){clearInterval(fallbackTimer);fallbackTimer=null}};
+ws.onerror=()=>{setConn(false,'WebSocket bloqué · secours REST');if(!fallbackTimer){restFallback();fallbackTimer=setInterval(restFallback,5000)}};
+ws.onclose=()=>{setConn(false,'Déconnecté · secours REST');if(!fallbackTimer){restFallback();fallbackTimer=setInterval(restFallback,5000)}wsRetry=setTimeout(start,10000)};
 ws.onmessage=e=>{try{const m=JSON.parse(e.data),s=m.stream,d=m.data;if(s.endsWith('@trade'))onTrade(d);else if(s.includes('@depth'))onDepth(d);else if(s.endsWith('@bookTicker'))onTicker(s,d);else if(s.includes('@kline_'))onKline(d.k)}catch(err){console.warn(err)}};
+}catch(e){setConn(false,'WebSocket indisponible · secours REST');if(!fallbackTimer){restFallback();fallbackTimer=setInterval(restFallback,5000)}}
 }
 function onTicker(stream,d){if(stream.startsWith('btcusdt')){const bid=+d.b,ask=+d.a;$('spread').textContent=fmt(ask-bid);$('book-mid').textContent=fmt((bid+ask)/2)}else{const sym=stream.split('@')[0].toUpperCase().replace('USDT','');scanner[sym]={price:+d.b,spread:+d.a- +d.b};renderScanner()}}
 function onTrade(d){const buy=!d.m,qty=+d.q,price=+d.p;trades.push({t:Date.now(),v:(buy?1:-1)*qty*price,buy,qty,price});trades=trades.filter(x=>Date.now()-x.t<60000);const delta=trades.reduce((a,x)=>a+x.v,0);$('delta').textContent=(delta>=0?'+':'')+fmt(delta);$('delta').className=delta>=0?'green':'red';const row=document.createElement('div');row.className='tape-row';row.innerHTML='<span class="muted">'+new Date(d.T).toLocaleTimeString('fr-FR')+'</span><span class="'+(buy?'green':'red')+'">'+(buy?'ACHAT':'VENTE')+'</span><span>'+fmt(price)+' · '+Number(qty).toFixed(4)+'</span>';$('tape').prepend(row);while($('tape').children.length>35)$('tape').lastChild.remove();renderDiagnostics(delta)}
@@ -49,9 +78,9 @@ function onDepth(d){book.bids=d.bids.map(x=>[+x[0],+x[1]]);book.asks=d.asks.map(
 function renderBook(){const asks=book.asks.slice(0,12).reverse(),bids=book.bids.slice(0,12);const max=Math.max(1,...[...asks,...bids].map(x=>x[1]));function rows(arr,type){let cum=0;return arr.map(([p,q])=>{cum+=q;return '<div class="bookrow '+type+'" style="--w:'+Math.min(100,q/max*100)+'%"><span class="'+(type==='ask'?'red':'green')+'">'+fmt(p)+'</span><span>'+q.toFixed(4)+'</span><span>'+cum.toFixed(4)+'</span></div>'}).join('')} $('asks').innerHTML=rows(asks,'ask');$('bids').innerHTML=rows(bids,'bid');const bv=book.bids.reduce((a,x)=>a+x[0]*x[1],0),av=book.asks.reduce((a,x)=>a+x[0]*x[1],0),im=(bv+av)?(bv-av)/(bv+av)*100:0;$('imbalance').textContent=(im>0?'+':'')+im.toFixed(1)+'%';$('imbalance').className=im>=0?'green':'red';renderDiagnostics()}
 function renderScanner(){$('scanner').innerHTML=Object.entries(scanner).sort((a,b)=>b[1].price-a[1].price).map(([s,x])=>'<div class="scanrow"><span class="pair">'+s+'/USDT</span><span>'+fmt(x.price)+'</span><span class="muted">spread '+x.spread.toFixed(2)+'</span></div>').join('')}
 function renderDiagnostics(delta){const bid=book.bids.reduce((a,x)=>a+x[0]*x[1],0),ask=book.asks.reduce((a,x)=>a+x[0]*x[1],0),imb=bid+ask?(bid-ask)/(bid+ask):0;const score=Math.max(0,Math.min(100,50+imb*50));$('pressure').style.width=score+'%';$('market-state').textContent=score>60?'Pression acheteuse visible':score<40?'Pression vendeuse visible':'Carnet relativement équilibré';$('diagnostic').textContent='Déséquilibre carnet '+(imb*100).toFixed(1)+'% · delta agressif 60s '+(delta===undefined?'en collecte':fmt(delta)+' USDT')+'. Observation descriptive, pas une prédiction.'}
-async function loadHistory(){try{const r=await fetch('https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval='+tf+'&limit=300');if(!r.ok)throw new Error('HTTP '+r.status);const rows=await r.json();if(candleSeries)candleSeries.setData(rows.map(k=>({time:Math.floor(k[0]/1000),open:+k[1],high:+k[2],low:+k[3],close:+k[4]})));}catch(e){$('diagnostic').textContent='Historique indisponible : '+e.message+'. Le flux temps réel reste actif si Binance WebSocket est accessible.'}}\nfunction initChart(){if(!window.LightweightCharts){$('chart').textContent='Bibliothèque graphique indisponible';return}chart=LightweightCharts.createChart($('chart'),{layout:{background:{color:'#0e151f'},textColor:'#8292a5'},grid:{vertLines:{color:'#172330'},horzLines:{color:'#172330'}},rightPriceScale:{borderColor:'#263647'},timeScale:{borderColor:'#263647',timeVisible:true,secondsVisible:false},crosshair:{mode:1}});candleSeries=chart.addCandlestickSeries({upColor:'#00d69a',downColor:'#ff5470',borderVisible:false,wickUpColor:'#00d69a',wickDownColor:'#ff5470'});new ResizeObserver(()=>chart.applyOptions({width:$('chart').clientWidth,height:$('chart').clientHeight})).observe($('chart'))}
+async function loadHistory(){try{const r=await fetch('https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval='+tf+'&limit=300');if(!r.ok)throw new Error('HTTP '+r.status);const rows=await r.json();if(candleSeries)candleSeries.setData(rows.map(k=>({time:Math.floor(k[0]/1000),open:+k[1],high:+k[2],low:+k[3],close:+k[4]})));}catch(e){$('diagnostic').textContent='Historique indisponible : '+e.message+'. Le flux temps réel reste actif si Binance WebSocket est accessible.'}}\nfunction initChart(){if(!window.LightweightCharts){$('chart').textContent='Graphique indisponible : la bibliothèque externe Lightweight Charts n’a pas chargé. Autorise unpkg.com puis recharge.';setConn(false,'Bibliothèque graphique bloquée');return}chart=LightweightCharts.createChart($('chart'),{layout:{background:{color:'#0e151f'},textColor:'#8292a5'},grid:{vertLines:{color:'#172330'},horzLines:{color:'#172330'}},rightPriceScale:{borderColor:'#263647'},timeScale:{borderColor:'#263647',timeVisible:true,secondsVisible:false},crosshair:{mode:1}});candleSeries=chart.addCandlestickSeries({upColor:'#00d69a',downColor:'#ff5470',borderVisible:false,wickUpColor:'#00d69a',wickDownColor:'#ff5470'});new ResizeObserver(()=>chart.applyOptions({width:$('chart').clientWidth,height:$('chart').clientHeight})).observe($('chart'))}
 function onKline(k){if(!candleSeries)return;const b={time:Math.floor(k.t/1000),open:+k.o,high:+k.h,low:+k.l,close:+k.c};candleSeries.update(b);$('price').textContent=fmt(+k.c);$('last-update').textContent=new Date().toLocaleTimeString('fr-FR')}
-document.querySelectorAll('[data-tf]').forEach(b=>b.onclick=()=>{tf=b.dataset.tf;document.querySelectorAll('[data-tf]').forEach(x=>x.classList.toggle('active',x===b));candleSeries&&candleSeries.setData([]);loadHistory();start()});
+document.querySelectorAll('[data-tf]').forEach(b=>b.onclick=()=>{tf=b.dataset.tf;document.querySelectorAll('[data-tf]').forEach(x=>x.classList.toggle('active',x===b));candleSeries&&candleSeries.setData([]);loadHistory();start();if(fallbackTimer){clearInterval(fallbackTimer);fallbackTimer=setInterval(restFallback,5000)}});
 $('clock').textContent=new Date().toLocaleDateString('fr-FR');initChart();loadHistory();start();setInterval(()=>{$('last-update').textContent=new Date().toLocaleTimeString('fr-FR')},1000);
 })();
 </script></body></html>
