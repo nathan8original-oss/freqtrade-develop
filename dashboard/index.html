@@ -42,20 +42,21 @@ async function restFallback(){
 if(fallbackBusy)return;fallbackBusy=true;
 try{
 const base='/.netlify/functions/market-data?endpoint=';
-const [ticker,depth,bookTicker,klines,agg,prices]=await Promise.all([
+const symbols=['ETHUSDT','SOLUSDT','BNBUSDT','XRPUSDT','DOGEUSDT'];
+const [ticker,depth,bookTicker,klines,agg,...prices]=await Promise.all([
 fetch(base+'ticker/price&symbol=BTCUSDT').then(r=>r.json()),
 fetch(base+'depth&symbol=BTCUSDT&limit=20').then(r=>r.json()),
 fetch(base+'ticker/bookTicker&symbol=BTCUSDT').then(r=>r.json()),
 fetch(base+'klines&symbol=BTCUSDT&interval='+tf+'&limit=300').then(r=>r.json()),
 fetch(base+'aggTrades&symbol=BTCUSDT&limit=15').then(r=>r.json()),
-fetch(base+'ticker/price').then(r=>r.json())
+...symbols.map(symbol=>fetch(base+'ticker/price&symbol='+symbol).then(r=>r.json()))
 ]);
 if(ticker.price)$('price').textContent=fmt(+ticker.price);
 if(depth.bids&&depth.asks)onDepth(depth);
 if(bookTicker.bidPrice)onTicker('btcusdt@bookTicker',{b:bookTicker.bidPrice,a:bookTicker.askPrice});
 if(Array.isArray(klines)&&candleSeries)candleSeries.setData(klines.map(k=>({time:Math.floor(k[0]/1000),open:+k[1],high:+k[2],low:+k[3],close:+k[4]})));
 if(Array.isArray(agg))agg.forEach(d=>onTrade({m:d.m,q:d.q,p:d.p,T:d.T}));
-if(Array.isArray(prices)){const wanted=['ETHUSDT','SOLUSDT','BNBUSDT','XRPUSDT','DOGEUSDT'];prices.filter(x=>wanted.includes(x.symbol)).forEach(x=>{const sym=x.symbol.replace('USDT','');scanner[sym]={price:+x.price,spread:0}});renderScanner()}
+prices.forEach(x=>{if(x&&x.symbol&&x.price){const sym=x.symbol.replace('USDT','');scanner[sym]={price:+x.price,spread:0}}});renderScanner()
 $('last-update').textContent=new Date().toLocaleTimeString('fr-FR');setConn(true,'Binance REST · secours');
 }catch(e){setConn(false,'Binance inaccessible : '+e.message);$('diagnostic').textContent='Connexion aux données Binance impossible. Vérifie le réseau, les bloqueurs et la console du navigateur.'}
 finally{fallbackBusy=false}
