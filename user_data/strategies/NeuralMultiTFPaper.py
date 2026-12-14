@@ -18,6 +18,30 @@ class NeuralMultiTFPaper(IStrategy):
     startup_candle_count = 240
 
     minimal_roi = {"0": 0.025, "30": 0.015, "90": 0.005}
+
+    @property
+    def protections(self):
+        return [
+            {
+                "method": "CooldownPeriod",
+                "stop_duration_candles": 2
+            },
+            {
+                "method": "StoplossGuard",
+                "lookback_period_candles": 48,
+                "trade_limit": 3,
+                "stop_duration_candles": 12,
+                "only_per_pair": False
+            },
+            {
+                "method": "MaxDrawdown",
+                "lookback_period_candles": 288,
+                "trade_limit": 10,
+                "stop_duration_candles": 24,
+                "max_allowed_drawdown": 0.15
+            }
+        ]
+
     stoploss = -0.02
     trailing_stop = False
 
