@@ -3,7 +3,7 @@
   "max_open_trades": 1,
   "stake_currency": "USDT",
   "stake_amount": 20,
-  "tradable_balance_ratio": 0.99,
+  "tradable_balance_ratio": 1,
   "fiat_display_currency": "USD",
   "timeframe": "5m",
   "dry_run": true,
@@ -58,7 +58,7 @@
     "password": "SET_VIA_RENDER_ENV"
   },
   "bot_name": "NEURAL-Freqtrade-PAPER",
-  "initial_state": "stopped",
+  "initial_state": "running",
   "force_entry_enable": false,
   "internals": {
     "process_throttle_secs": 10
