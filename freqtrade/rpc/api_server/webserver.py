@@ -1,11 +1,13 @@
 import logging
 from contextlib import asynccontextmanager
 from ipaddress import ip_address
+from pathlib import Path
 from typing import Any
 
 import orjson
 import uvicorn
 from fastapi import Depends, FastAPI
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse
 
@@ -275,6 +277,14 @@ class ApiServer(RPCHandler):
             dependencies=[Depends(http_basic_or_jwt_token), Depends(is_webserver_mode)],
         )
         app.include_router(ws_router, prefix="/api/v1")
+        # NEURAL custom trading workstation replaces the default /trade page.
+        @app.get("/trade", include_in_schema=False)
+        async def neural_trade_page():
+            dashboard = Path(__file__).resolve().parents[3] / "user_data" / "neural_dashboard.html"
+            if dashboard.is_file():
+                return FileResponse(dashboard, media_type="text/html")
+            return JSONResponse(status_code=503, content={"detail": "NEURAL dashboard file is missing"})
+
         # UI Router MUST be last!
         app.include_router(router_ui, prefix="")
 
