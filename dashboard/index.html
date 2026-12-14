@@ -67,7 +67,7 @@ if(wsRetry)clearTimeout(wsRetry);
 const streams=['btcusdt@trade','btcusdt@depth20@100ms','btcusdt@bookTicker','btcusdt@kline_'+tf,...['ethusdt','solusdt','bnbusdt','xrpusdt','dogeusdt'].map(s=>s+'@bookTicker')];
 try{
 ws=new WebSocket('wss://data-stream.binance.vision/stream?streams='+streams.join('/'));
-ws.onopen=()=>{setConn(true,'Binance WebSocket connecté');if(fallbackTimer){clearInterval(fallbackTimer);fallbackTimer=null}};
+ws.onopen=()=>{setConn(true,'WebSocket connecté · REST secours actif')};
 ws.onerror=()=>{setConn(false,'WebSocket bloqué · secours REST');if(!fallbackTimer){restFallback();fallbackTimer=setInterval(restFallback,5000)}};
 ws.onclose=()=>{setConn(false,'Déconnecté · secours REST');if(!fallbackTimer){restFallback();fallbackTimer=setInterval(restFallback,5000)}wsRetry=setTimeout(start,10000)};
 ws.onmessage=e=>{try{const m=JSON.parse(e.data),s=m.stream,d=m.data;if(s.endsWith('@trade'))onTrade(d);else if(s.includes('@depth'))onDepth(d);else if(s.endsWith('@bookTicker'))onTicker(s,d);else if(s.includes('@kline_'))onKline(d.k)}catch(err){console.warn(err)}};
